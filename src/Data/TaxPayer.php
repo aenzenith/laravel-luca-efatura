@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Aenzenith\LucaEFatura\Data;
 
+use Aenzenith\LucaEFatura\Exceptions\UnreadableResponseException;
 use Aenzenith\LucaEFatura\Result;
 use Carbon\CarbonImmutable;
 
@@ -15,6 +16,13 @@ use Carbon\CarbonImmutable;
  */
 final class TaxPayer
 {
+    /**
+     * "tip" of a label in PkEtiketJson / GbEtiketJson.
+     */
+    public const E_INVOICE = 1;
+
+    public const E_DESPATCH = 2;
+
     /**
      * @param  list<string>  $inboxTags  receiver aliases ("urn:mail:defaultpk@...") e-Fatura is sent to
      * @param  list<string>  $outboxTags
@@ -78,6 +86,53 @@ final class TaxPayer
     }
 
     /**
+     * Records of a GetTaxPayerJsonWithPaging result that are registered for
+     * one document type, with the labels of that type only. The service
+     * lists e-Fatura and e-İrsaliye registrations together; a record without
+     * a label of the asked type is not registered for it.
+     *
+     * A record or label that cannot be read is an error, never "not
+     * registered": that would issue e-Arşiv in place of e-Fatura.
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<self>
+     *
+     * @throws UnreadableResponseException
+     */
+    public static function listFromJson(array $data, string $taxCode, int $documentType): array
+    {
+        $lower = array_change_key_case($data, CASE_LOWER);
+        $taxPayers = [];
+
+        foreach (Result::asList($lower['taxpayers'] ?? null) as $item) {
+            $record = self::jsonRecord($item);
+
+            if (trim((string) $record['taxpayertaxcode']) !== $taxCode) {
+                continue;
+            }
+
+            if (! array_key_exists('pketiketjson', $record) && ! array_key_exists('gbetiketjson', $record)) {
+                throw new UnreadableResponseException("Luca: the taxpayer record of [{$taxCode}] carries no label members.");
+            }
+
+            $inbox = self::labels($record['pketiketjson'] ?? null, $documentType, $taxCode);
+            $outbox = self::labels($record['gbetiketjson'] ?? null, $documentType, $taxCode);
+
+            if ($inbox === [] && $outbox === []) {
+                continue;
+            }
+
+            $taxPayers[] = self::fromArray([
+                'registrationdate' => $record['estimatedcreationdate'] ?? null,
+                'inboxtaglist' => $inbox,
+                'outboxtaglist' => $outbox,
+            ] + $record);
+        }
+
+        return $taxPayers;
+    }
+
+    /**
      * One record per tax code, aliases of duplicate records merged.
      *
      * @param  list<self>  $taxPayers
@@ -107,6 +162,67 @@ final class TaxPayer
             array_values(array_unique($outbox)),
             $first->raw,
         );
+    }
+
+    /**
+     * The members of one record, keys in lower case. The response type is
+     * not in the schema, so a list of one record can arrive as
+     * [element name => record]; that wrapper is removed.
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function jsonRecord(mixed $item): array
+    {
+        if (is_array($item) && count($item) === 1 && is_array(reset($item))) {
+            $item = reset($item);
+        }
+
+        $record = is_array($item) ? array_change_key_case($item, CASE_LOWER) : [];
+
+        if (! is_scalar($record['taxpayertaxcode'] ?? null)) {
+            throw new UnreadableResponseException('Luca: a taxpayer record carries no TaxPayerTaxCode.');
+        }
+
+        return $record;
+    }
+
+    /**
+     * Labels of one document type in '[{"tip": 1, "etiket": "urn:mail:..."}]'.
+     *
+     * @return list<string>
+     */
+    private static function labels(mixed $json, int $documentType, string $taxCode): array
+    {
+        if ($json === null || (is_string($json) && trim($json) === '')) {
+            return [];
+        }
+
+        $items = is_string($json) ? json_decode($json, true) : null;
+
+        if ($items === null && is_string($json) && strtolower(trim($json)) === 'null') {
+            return [];
+        }
+
+        if (! is_array($items) || ! array_is_list($items)) {
+            throw new UnreadableResponseException("Luca: the labels of [{$taxCode}] are not a JSON list.");
+        }
+
+        $labels = [];
+
+        foreach ($items as $item) {
+            $item = is_array($item) ? array_change_key_case($item, CASE_LOWER) : [];
+            $label = is_string($item['etiket'] ?? null) ? trim($item['etiket']) : '';
+
+            if (! is_numeric($item['tip'] ?? null) || $label === '') {
+                throw new UnreadableResponseException("Luca: a label of [{$taxCode}] has no tip or etiket.");
+            }
+
+            if ((int) $item['tip'] === $documentType) {
+                $labels[] = $label;
+            }
+        }
+
+        return $labels;
     }
 
     /**

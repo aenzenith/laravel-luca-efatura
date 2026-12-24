@@ -21,7 +21,7 @@ it('retries reads but never writes after a connection failure', function (string
     $fake->assertSentCount($attempts, $operation);
 })->with([
     'read: SearchArchiveInvoice' => ['SearchArchiveInvoice', fn () => Luca::eArchive()->search(), 3],
-    'read: GetTaxPayer' => ['GetTaxPayer', fn () => Luca::taxPayers()->find('1111111111'), 3],
+    'read: GetTaxPayerJsonWithPaging' => ['GetTaxPayerJsonWithPaging', fn () => Luca::taxPayers()->find('1111111111'), 3],
     'write: SendArchiveInvoiceXml' => ['SendArchiveInvoiceXml', fn () => Luca::eArchive()->sendXml(ubl()), 1],
     'write: SendInvoiceXml' => ['SendInvoiceXml', fn () => Luca::eInvoices()->sendXml(ubl(profile: 'TEMELFATURA'), 'urn:mail:defaultpk@example.com'), 1],
     'write: CancelArchiveInvoice' => ['CancelArchiveInvoice', fn () => Luca::eArchive()->cancel('f47ac10b-58cc-4372-a567-0e02b2c3d479', 'iptal'), 1],

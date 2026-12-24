@@ -15,6 +15,7 @@ Hepsi `Aenzenith\LucaEFatura\Exceptions\LucaException` (`RuntimeException`) alt�
 | `SoapFaultException` | SOAP fault (`faultCode`, `faultString`, `detail`) | Evet |
 | `TransportException` | Yanıt SOAP değil (HTML hata sayfası, boş gövde, başka operasyonun yanıtı) | Evet |
 | `OperationFailedException` | `Result=Failed` ya da `Result` yok (`$e->result`) | Evet |
+| `UnreadableResponseException` | Mükellef sorgusunun yanıtındaki kayıt ya da etiketler okunamadı | Evet |
 | `DocumentNotFoundException` | `pdf()`/`viewerLink()` belgeyi bulamadı | Evet |
 
 `ConnectionException` yazma işleminde alındıysa belge kesilmiş olabilir; tekrar göndermeden önce

@@ -7,7 +7,6 @@ namespace Aenzenith\LucaEFatura\Modules;
 use Aenzenith\LucaEFatura\Company;
 use Aenzenith\LucaEFatura\Data\Page;
 use Aenzenith\LucaEFatura\Data\TaxPayer;
-use Aenzenith\LucaEFatura\Result;
 use DateTimeInterface;
 use InvalidArgumentException;
 
@@ -25,12 +24,18 @@ class TaxPayers extends Module
     private const NOT_FOUND = '/bul[ua]namad|not found|kay[ıi]tl[ıi] de[ğg]il|mevcut de[ğg]il/iu';
 
     /**
+     * Records per page of a lookup (Luca: 1 to 10000). One tax code has a
+     * handful of records; the remaining pages are read when there are more.
+     */
+    private const LOOKUP_PAGE_SIZE = 100;
+
+    /**
      * The e-Fatura registration of a VKN/TCKN, or null when it is not
      * registered (send e-Arşiv to it instead).
      */
     public function find(string $taxCode): ?TaxPayer
     {
-        return $this->lookup('GetTaxPayer', $taxCode);
+        return $this->lookup($taxCode, TaxPayer::E_INVOICE);
     }
 
     /**
@@ -38,7 +43,7 @@ class TaxPayers extends Module
      */
     public function findDespatch(string $taxCode): ?TaxPayer
     {
-        return $this->lookup('GetDespatchTaxPayer', $taxCode);
+        return $this->lookup($taxCode, TaxPayer::E_DESPATCH);
     }
 
     public function isEInvoiceUser(string $taxCode): bool
@@ -81,7 +86,11 @@ class TaxPayers extends Module
         return $message !== null && preg_match(self::NOT_FOUND, $message) === 1;
     }
 
-    private function lookup(string $operation, string $taxCode): ?TaxPayer
+    /**
+     * GetTaxPayer and GetDespatchTaxPayer are closed on 2027-01-19; both
+     * registrations are read from GetTaxPayerJsonWithPaging.
+     */
+    private function lookup(string $taxCode, int $documentType): ?TaxPayer
     {
         $taxCode = trim($taxCode);
 
@@ -90,24 +99,28 @@ class TaxPayers extends Module
             throw new InvalidArgumentException("Luca: [{$taxCode}] is not a VKN (10 digits) or TCKN (11 digits).");
         }
 
-        $result = $this->connection->attempt($operation, ['TaxPayerTaxCode' => $taxCode]);
+        $taxPayers = [];
+        $page = 1;
 
-        if ($result->failed()) {
-            if (self::isNotFoundMessage($result->errorMessage())) {
-                return null;
+        do {
+            $result = $this->connection->attempt('GetTaxPayerJsonWithPaging', [
+                'PagingRequest' => self::paging($page, self::LOOKUP_PAGE_SIZE),
+                'TaxPayerTaxCode' => $taxCode,
+            ]);
+
+            if ($result->failed()) {
+                if ($page === 1 && self::isNotFoundMessage($result->errorMessage())) {
+                    return null;
+                }
+
+                $result->throw();
             }
 
-            $result->throw();
-        }
+            $taxPayers = [...$taxPayers, ...TaxPayer::listFromJson($result->data(), $taxCode, $documentType)];
 
-        return $this->matchingTaxPayer($result, $taxCode);
-    }
+            $total = $result->get('PagingResponse.TotalNumberOfPages');
+        } while (is_numeric($total) && $page++ < (int) $total);
 
-    private function matchingTaxPayer(Result $result, string $taxCode): ?TaxPayer
-    {
-        return TaxPayer::merge(array_values(array_filter(
-            TaxPayer::listFrom($result->data()),
-            static fn (TaxPayer $taxPayer): bool => $taxPayer->taxCode === $taxCode,
-        )));
+        return TaxPayer::merge($taxPayers);
     }
 }

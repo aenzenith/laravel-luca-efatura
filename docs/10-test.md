@@ -9,7 +9,7 @@ $fake = Luca::fake([
     'SendArchiveInvoiceXml' => ['ArchiveInvoices' => [['Ettn' => $ettn, 'ArchiveInvoiceNumber' => 'ABC2026000000001']]],
 
     // Result=Failed
-    'GetTaxPayer' => FakeResponse::failure('Mükellef bulunamadı.'),
+    'GetTaxPayerJsonWithPaging' => FakeResponse::failure('Mükellef bulunamadı.'),
 
     // sırayla tüketilir, sonuncusu tekrarlanır
     'SearchArchiveInvoice' => [FakeResponse::connectionError(), ['ArchiveInvoices' => []]],

@@ -6,12 +6,22 @@ use Aenzenith\LucaEFatura\Data\SentDocument;
 use Aenzenith\LucaEFatura\Exceptions\DocumentNotFoundException;
 use Aenzenith\LucaEFatura\Exceptions\InvalidDocumentException;
 use Aenzenith\LucaEFatura\Exceptions\OperationFailedException;
+use Aenzenith\LucaEFatura\Exceptions\UnreadableResponseException;
 use Aenzenith\LucaEFatura\Facades\Luca;
 use Aenzenith\LucaEFatura\Testing\FakeResponse;
+use Aenzenith\LucaEFatura\Transport\SoapRequest;
 
 const ETTN = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
 const OTHER_ETTN = '0b8f2c1e-7d4a-4c55-9e1f-3a6b5c4d2e10';
 const PDF = "%PDF-1.4\n\x00\xff\xfe binary \x01 body";
+
+/**
+ * @param  array{0: int, 1: string}  ...$labels  [tip, etiket]
+ */
+function labels(array ...$labels): string
+{
+    return (string) json_encode(array_map(fn (array $label) => ['tip' => $label[0], 'etiket' => $label[1]], $labels));
+}
 
 /*
  * Search operations treat an empty Ettn as "no filter" and return the
@@ -56,25 +66,50 @@ it('returns the PDF bytes of the document asked for', function () {
  * cannot be taken back.
  */
 it('tells an unregistered taxpayer from a failed lookup', function (FakeResponse $response, ?string $expected) {
-    Luca::fake(['GetTaxPayer' => $response]);
+    Luca::fake(['GetTaxPayerJsonWithPaging' => $response]);
 
     $lookup = fn () => Luca::taxPayers()->find('1111111111');
 
-    $expected === OperationFailedException::class
-        ? expect($lookup)->toThrow(OperationFailedException::class)
+    $expected !== null && class_exists($expected)
+        ? expect($lookup)->toThrow($expected)
         : expect($lookup()?->inboxTags)->toBe($expected === null ? null : explode(',', $expected));
 })->with([
     'not found' => [FakeResponse::failure('Mükellef bulunamadı.'), null],
     'not found, Luca spelling' => [FakeResponse::failure('Mükellef bulanamadı.'), null],
     'not registered' => [FakeResponse::failure('Kayıtlı değil'), null],
     'empty success' => [FakeResponse::success(['TaxPayers' => []]), null],
-    'other taxpayer' => [FakeResponse::success(['TaxPayers' => [['TaxPayerTaxCode' => '2222222222', 'InboxTagList' => ['urn:mail:defaultpk@b.com']]]]), null],
+    'other taxpayer' => [FakeResponse::success(['TaxPayers' => [['TaxPayerTaxCode' => '2222222222', 'PkEtiketJson' => labels([1, 'urn:mail:defaultpk@b.com'])]]]), null],
+    'e-İrsaliye only' => [FakeResponse::success(['TaxPayers' => [['TaxPayerTaxCode' => '1111111111', 'PkEtiketJson' => labels([2, 'urn:mail:irsaliyepk@a.com']), 'GbEtiketJson' => labels([2, 'urn:mail:irsaliyegb@a.com'])]]]), null],
+    'malformed labels' => [FakeResponse::success(['TaxPayers' => [['TaxPayerTaxCode' => '1111111111', 'PkEtiketJson' => '[{"tip": 1']]]), UnreadableResponseException::class],
+    'label without tip' => [FakeResponse::success(['TaxPayers' => [['TaxPayerTaxCode' => '1111111111', 'PkEtiketJson' => '[{"etiket": "urn:mail:defaultpk@a.com"}]']]]), UnreadableResponseException::class],
+    'no label members' => [FakeResponse::success(['TaxPayers' => [['TaxPayerTaxCode' => '1111111111', 'TaxPayerName' => 'A']]]), UnreadableResponseException::class],
+    'one record under an unknown element name' => [FakeResponse::success(['TaxPayers' => ['EInvoiceTaxPayerJson' => ['TaxPayerTaxCode' => '1111111111', 'PkEtiketJson' => labels([1, 'urn:mail:defaultpk@a.com'])]]]), 'urn:mail:defaultpk@a.com'],
     'service error' => [FakeResponse::failure('Servis geçici olarak kullanılamıyor.'), OperationFailedException::class],
     'registered' => [FakeResponse::success(['TaxPayers' => [
-        ['Taxpayertaxcode' => '1111111111', 'Inboxtaglist' => ['urn:mail:defaultpk@a.com']],
-        ['TaxPayerTaxCode' => '1111111111', 'InboxTagList' => ['urn:mail:faturapk@a.com', 'urn:mail:defaultpk@a.com']],
+        ['TaxPayerTaxCode' => '1111111111', 'PkEtiketJson' => labels([1, 'urn:mail:defaultpk@a.com'], [2, 'urn:mail:irsaliyepk@a.com'])],
+        ['TaxPayerTaxCode' => '1111111111', 'PkEtiketJson' => labels([1, 'urn:mail:faturapk@a.com'], [1, 'urn:mail:defaultpk@a.com'])],
     ]]), 'urn:mail:defaultpk@a.com,urn:mail:faturapk@a.com'],
 ]);
+
+it('reads every page and keeps the labels of the two document types apart', function () {
+    $record = fn (array ...$labels) => ['TaxPayerTaxCode' => '1111111111', 'EstimatedCreationDate' => '2020-03-01T00:00:00', 'PkEtiketJson' => labels(...$labels)];
+
+    $fake = Luca::fake(['GetTaxPayerJsonWithPaging' => fn (SoapRequest $request) => [
+        'PagingResponse' => ['PageNumber' => $request->payload['PagingRequest']['PageNumber'], 'TotalNumberOfPages' => 2],
+        'TaxPayers' => [$request->payload['PagingRequest']['PageNumber'] === 1
+            ? $record([1, 'urn:mail:defaultpk@a.com'], [2, 'urn:mail:irsaliyepk@a.com'])
+            : $record([1, 'urn:mail:muhasebepk@a.com'])],
+    ]]);
+
+    $taxPayer = Luca::taxPayers()->find('1111111111');
+
+    expect($taxPayer?->inboxTags)->toBe(['urn:mail:defaultpk@a.com', 'urn:mail:muhasebepk@a.com'])
+        ->and($taxPayer?->registeredAt?->toDateString())->toBe('2020-03-01');
+
+    $fake->assertSentCount(2, 'GetTaxPayerJsonWithPaging');
+
+    expect(Luca::taxPayers()->findDespatch('1111111111')?->inboxTags)->toBe(['urn:mail:irsaliyepk@a.com']);
+});
 
 it('refuses a taxpayer lookup that would list every taxpayer', function (string $taxCode) {
     $fake = Luca::fake();
@@ -90,8 +125,7 @@ it('refuses a taxpayer lookup that would list every taxpayer', function (string 
  */
 it('routes a UBL document by its profile', function (string $ubl, string $operation) {
     $fake = Luca::fake([
-        'GetTaxPayer' => ['TaxPayers' => [['TaxPayerTaxCode' => '11111111111', 'InboxTagList' => ['urn:mail:defaultpk@a.com']]]],
-        'GetDespatchTaxPayer' => ['TaxPayers' => [['TaxPayerTaxCode' => '11111111111', 'InboxTagList' => ['urn:mail:irsaliyepk@a.com']]]],
+        'GetTaxPayerJsonWithPaging' => ['TaxPayers' => [['TaxPayerTaxCode' => '11111111111', 'PkEtiketJson' => labels([1, 'urn:mail:defaultpk@a.com'], [2, 'urn:mail:irsaliyepk@a.com'])]]],
     ]);
 
     expect(Luca::documents()->sendUbl($ubl))->toBeInstanceOf(SentDocument::class);
@@ -108,7 +142,7 @@ it('routes a UBL document by its profile', function (string $ubl, string $operat
 
 it('refuses to guess the alias of a receiver with several', function () {
     $fake = Luca::fake([
-        'GetTaxPayer' => ['TaxPayers' => [['TaxPayerTaxCode' => '11111111111', 'InboxTagList' => ['urn:mail:defaultpk@a.com', 'urn:mail:muhasebepk@a.com']]]],
+        'GetTaxPayerJsonWithPaging' => ['TaxPayers' => [['TaxPayerTaxCode' => '11111111111', 'PkEtiketJson' => labels([1, 'urn:mail:defaultpk@a.com'], [1, 'urn:mail:muhasebepk@a.com'])]]],
     ]);
 
     expect(fn () => Luca::documents()->sendUbl(ubl(profile: 'TEMELFATURA')))->toThrow(InvalidDocumentException::class);

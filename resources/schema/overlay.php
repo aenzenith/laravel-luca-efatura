@@ -14,6 +14,7 @@ declare(strict_types=1);
  *   [dokuman] Luca's 2023 interface documents. Request fields follow the
  *             tables; namespaces of AddressBook/Product types are not in
  *             the documents and are assumed to be EInvoice.Service.Model.
+ *   [duyuru]  Change notices Luca mails to integrators.
  *
  * A response type left as null is parsed without a schema (see
  * ResponseParser): every element is kept, nothing is dropped.
@@ -37,10 +38,14 @@ return [
 
         // AddressBookService — GetTaxPayer, GetDespatchTaxPayer, GetTaxPayerWithPaging,
         // GetCityList, GetTownList, GetTaxOfficeList, GetAllBySearch... [ornek];
-        // the address book entry operations [dokuman].
+        // the address book entry operations [dokuman]. GetTaxPayerJsonWithPaging is
+        // from Luca's notice of 2026-12-23 [duyuru]: same request members as
+        // GetTaxPayerWithPaging, namespace assumed to be the same. Luca closes
+        // GetTaxPayer and GetDespatchTaxPayer on 2027-01-19.
         'GetTaxPayer' => ['service' => 'AddressBookService', 'request' => 'Model.GetTaxPayerRequest', 'response' => null],
         'GetDespatchTaxPayer' => ['service' => 'AddressBookService', 'request' => 'Model.GetTaxPayerRequest', 'response' => null],
         'GetTaxPayerWithPaging' => ['service' => 'AddressBookService', 'request' => 'Model.GetTaxPayerWithPagingRequest', 'response' => null],
+        'GetTaxPayerJsonWithPaging' => ['service' => 'AddressBookService', 'request' => 'Model.GetTaxPayerWithPagingRequest', 'response' => null],
         'GetCityList' => ['service' => 'AddressBookService', 'request' => 'Model.EmptyRequest', 'response' => null],
         'GetTownList' => ['service' => 'AddressBookService', 'request' => 'Model.EmptyRequest', 'response' => null],
         'GetTaxOfficeList' => ['service' => 'AddressBookService', 'request' => 'Model.EmptyRequest', 'response' => null],

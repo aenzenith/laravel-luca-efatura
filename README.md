@@ -21,6 +21,11 @@ InvoiceService, AddressBookService ve ProductService.
 | PHP | 8.2+ (`ext-dom`, `ext-xmlwriter`) |
 | Laravel | 12, 13 |
 
+> **Luca API değişikliği (19 Ocak 2027):** Luca, mükellef sorgulayan `GetTaxPayer` ve
+> `GetDespatchTaxPayer` metotlarını bu tarihte kapatır. 0.1.2 ve sonraki sürümler yeni
+> `GetTaxPayerJsonWithPaging` metodunu kullanır; daha eski sürümlerde mükellef sorgusu bu tarihten
+> sonra çalışmaz. Ayrıntı: [Luca API değişikliği](docs/07-mukellef-adres-urun-hesap.md#luca-api-değişikliği-19-ocak-2027).
+
 ## Kurulum
 
 ```bash
@@ -92,7 +97,7 @@ use Aenzenith\LucaEFatura\Testing\FakeResponse;
 
 $fake = Luca::fake([
     'SendArchiveInvoiceXml' => ['ArchiveInvoices' => [['Ettn' => $ettn, 'ArchiveInvoiceNumber' => 'ABC2026000000001']]],
-    'GetTaxPayer' => FakeResponse::failure('Mükellef bulunamadı.'),
+    'GetTaxPayerJsonWithPaging' => FakeResponse::failure('Mükellef bulunamadı.'),
 ]);
 
 // ...
