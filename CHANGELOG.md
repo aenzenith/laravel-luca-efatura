@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/aenzenith/laravel-luca-efatura/compare/v0.1.1...v0.1.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* mükellef sorgusu GetTaxPayerJsonWithPaging metoduna taşındı ([8ff7858](https://github.com/aenzenith/laravel-luca-efatura/commit/8ff785866c2fe40817bf4f5dad2031c792d50969))
+
 ## [0.1.1](https://github.com/aenzenith/laravel-luca-efatura/compare/v0.1.0...v0.1.1) (2026-11-16)
 
 
